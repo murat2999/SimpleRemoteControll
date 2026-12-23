@@ -11,7 +11,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    private final ExecutorService net = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService net = Executors.newSingleThreadScheduledExecutor();
     private volatile String host, key;
     private Socket socket;
     private OutputStream out;
