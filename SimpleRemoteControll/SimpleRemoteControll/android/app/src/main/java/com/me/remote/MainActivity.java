@@ -20,6 +20,9 @@ public class MainActivity extends Activity {
     private OutputStream out;
     private TextView status;
     private ImageView screen;
+    private float zoom = 1, lastSpan, lastMidX, lastMidY;
+    private int fingers;
+    private boolean moved;
     private LinearLayout top, bottom;
     private float lastX, lastY, downX, downY;
 
@@ -57,21 +60,11 @@ public class MainActivity extends Activity {
         })));
         top.addView(status);
 
-        ImageView pad = screen = new ImageView(this);
+        screen = new ImageView(this);
+        FrameLayout pad = new FrameLayout(this); // clips the zoomed picture
         pad.setBackgroundColor(0x33888888);
-        pad.setOnTouchListener((v, e) -> {
-            float x = e.getX(), y = e.getY();
-            if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                downX = lastX = x; downY = lastY = y;
-            } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                int dx = (int) (x - lastX), dy = (int) (y - lastY);
-                if (dx != 0 || dy != 0) { send("M " + dx + " " + dy); lastX += dx; lastY += dy; }
-            } else if (e.getAction() == MotionEvent.ACTION_UP
-                    && Math.hypot(x - downX, y - downY) < 15 && e.getEventTime() - e.getDownTime() < 250) {
-                send("C left");
-            }
-            return true;
-        });
+        pad.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+        pad.setOnTouchListener((v, e) -> { touch(v, e); return true; });
         root.addView(pad, new LinearLayout.LayoutParams(-1, 0, 1));
 
         root.addView(bottom);
@@ -93,7 +86,58 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(c);
         int visibility = c.orientation == Configuration.ORIENTATION_LANDSCAPE ? View.GONE : View.VISIBLE;
         top.setVisibility(visibility);
+        zoom = 1;
+        screen.setScaleX(1);
+        screen.setScaleY(1);
+        screen.setTranslationX(0);
+        screen.setTranslationY(0);
         bottom.setVisibility(visibility);
+    }
+
+    // 1 finger: move/click, 2 fingers: zoom and drag the picture, 3 fingers: right click
+    private void touch(View v, MotionEvent e) {
+        int action = e.getActionMasked(), count = e.getPointerCount();
+        float x = e.getX(), y = e.getY();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = lastX = x; downY = lastY = y;
+            fingers = 1; moved = false;
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            fingers = Math.max(fingers, count);
+            if (count == 2) pinch(e, v, false);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (fingers == 1) {
+                if (Math.hypot(x - downX, y - downY) > 15) moved = true;
+                int dx = (int) ((x - lastX) / zoom), dy = (int) ((y - lastY) / zoom);
+                if (moved && (dx != 0 || dy != 0)) {
+                    send("M " + dx + " " + dy);
+                    lastX += dx * zoom; lastY += dy * zoom;
+                }
+            } else if (fingers == 2 && count == 2) {
+                pinch(e, v, true);
+            }
+        } else if (action == MotionEvent.ACTION_UP && !moved
+                && e.getEventTime() - e.getDownTime() < 400) {
+            if (fingers == 1) send("C left");
+            if (fingers == 3) send("C right");
+        }
+    }
+
+    private void pinch(MotionEvent e, View v, boolean apply) {
+        float midX = (e.getX(0) + e.getX(1)) / 2, midY = (e.getY(0) + e.getY(1)) / 2;
+        float span = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+        if (apply && lastSpan > 0) {
+            float next = Math.max(1, Math.min(5, zoom * span / lastSpan));
+            float cx = v.getWidth() / 2f, cy = v.getHeight() / 2f;
+            float tx = midX - cx - next / zoom * (lastMidX - cx - screen.getTranslationX());
+            float ty = midY - cy - next / zoom * (lastMidY - cy - screen.getTranslationY());
+            zoom = next;
+            float maxX = (zoom - 1) * cx, maxY = (zoom - 1) * cy;
+            screen.setScaleX(zoom);
+            screen.setScaleY(zoom);
+            screen.setTranslationX(Math.max(-maxX, Math.min(maxX, tx)));
+            screen.setTranslationY(Math.max(-maxY, Math.min(maxY, ty)));
+        }
+        lastSpan = span; lastMidX = midX; lastMidY = midY;
     }
 
     private void watch(Socket s) {
