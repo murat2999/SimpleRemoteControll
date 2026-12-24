@@ -1,6 +1,7 @@
-import ctypes, io, os, pathlib, queue, socket, threading, tkinter as tk
+import ctypes, io, os, sys, pathlib, queue, socket, threading, tkinter as tk
 from tkinter import messagebox
 import mss
+import pystray
 from PIL import Image, ImageDraw
 from pynput.mouse import Controller as Mouse, Button
 from pynput.keyboard import Controller as Keyboard, Key
@@ -79,15 +80,69 @@ def serve(s):
 root = tk.Tk()
 root.title("SimpleRemoteControll")
 s = socket.socket()
-s.bind(("0.0.0.0", PORT))
-s.listen()
-tk.Label(root, text=f"Listening on port {PORT}.\nClose this window to stop.", padx=40, pady=30).pack()
+try:
+    s.bind(("0.0.0.0", PORT))
+    s.listen()
+except OSError:
+    root.withdraw()
+    messagebox.showinfo("SimpleRemoteControll", "It is already running. Look near the clock.")
+    sys.exit()
+tk.Label(root, text=f"Listening on port {PORT}.\nClose this window to hide it near the clock.", padx=40, pady=30).pack()
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+menu_clicks = queue.Queue()
+
+def starts_with_windows(item=None):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, "SimpleRemoteControll")
+        return True
+    except OSError:
+        return False
+
+def set_startup(on):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, "SimpleRemoteControll", 0, winreg.REG_SZ, f'"{sys.executable}"')
+        else:
+            winreg.DeleteValue(k, "SimpleRemoteControll")
+
+# turn startup on the first time only, so switching it off stays off
+first_run = pathlib.Path.home() / ".simpleremotecontroll_startup"
+if getattr(sys, "frozen", False) and not first_run.exists():
+    set_startup(True)
+    first_run.touch()
+elif getattr(sys, "frozen", False) and starts_with_windows():
+    set_startup(True)  # keeps the path right if the exe was moved
+
+picture = Image.new("RGB", (64, 64), "royalblue")
+ImageDraw.Draw(picture).rectangle((12, 14, 52, 42), fill="white")
+ImageDraw.Draw(picture).rectangle((24, 46, 40, 52), fill="white")
+tray = pystray.Icon("SimpleRemoteControll", picture, "SimpleRemoteControll", pystray.Menu(
+    pystray.MenuItem("Show", lambda: menu_clicks.put("show"), default=True),
+    pystray.MenuItem("Start with Windows", lambda: set_startup(not starts_with_windows()),
+                     checked=starts_with_windows),
+    pystray.MenuItem("Quit", lambda: menu_clicks.put("quit"))))
+tray.run_detached()
+root.protocol("WM_DELETE_WINDOW", root.withdraw)
+root.withdraw()  # start hidden
 
 def poll():
     if not asks.empty():
         ip, done, answer = asks.get()
+        root.deiconify()
         answer.append(messagebox.askyesno("New device", f"Allow {ip} to control this PC?", default="no"))
         done.set()
+        root.withdraw()
+    if not menu_clicks.empty():
+        if menu_clicks.get() == "show":
+            root.deiconify()
+        else:
+            tray.stop()
+            root.destroy()
+            return
     root.after(200, poll)
 
 threading.Thread(target=serve, args=(s,), daemon=True).start()
