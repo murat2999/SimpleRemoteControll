@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install pynput pyinstaller
+      - run: pip install pynput mss pillow pyinstaller
       - run: pyinstaller --onefile --noconsole --name SimpleRemoteControll SimpleRemoteControll/pc/server.py
       - uses: actions/upload-artifact@v4
         with: { name: windows-exe, path: dist/SimpleRemoteControll.exe }
