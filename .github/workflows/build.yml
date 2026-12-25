@@ -8,7 +8,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install pynput mss pillow pystray pyinstaller
-      - run: pyinstaller --onefile --noconsole --hidden-import pystray._win32 --name SimpleRemoteControll SimpleRemoteControll/SimpleRemoteControll/pc/server.py
+      - run: pyinstaller --onefile --noconsole --hidden-import pystray._win32 --icon SimpleRemoteControll/SimpleRemoteControll/pc/icon.png --add-data "SimpleRemoteControll/SimpleRemoteControll/pc/icon.png:." --name SimpleRemoteControll SimpleRemoteControll/SimpleRemoteControll/pc/server.py
       - uses: actions/upload-artifact@v4
         with: { name: windows-exe, path: dist/SimpleRemoteControll.exe }
   apk:
@@ -19,6 +19,12 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
+      - name: Add icon
+        run: |
+          cd SimpleRemoteControll/SimpleRemoteControll
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          cp pc/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' android/app/src/main/AndroidManifest.xml
       - run: gradle -p SimpleRemoteControll/SimpleRemoteControll/android assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: android-apk, path: SimpleRemoteControll/SimpleRemoteControll/android/app/build/outputs/apk/debug/app-debug.apk }
