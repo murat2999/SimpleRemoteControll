@@ -1,4 +1,4 @@
-import ctypes, io, os, sys, pathlib, queue, socket, threading, tkinter as tk
+import ctypes, io, os, sys, time, pathlib, queue, socket, threading, tkinter as tk
 from tkinter import messagebox
 import mss
 import pystray
@@ -117,13 +117,36 @@ if getattr(sys, "frozen", False) and not first_run.exists():
 elif getattr(sys, "frozen", False) and starts_with_windows():
     set_startup(True)  # keeps the path right if the exe was moved
 
-picture = Image.new("RGB", (64, 64), "royalblue")
-ImageDraw.Draw(picture).rectangle((12, 14, 52, 42), fill="white")
-ImageDraw.Draw(picture).rectangle((24, 46, 40, 52), fill="white")
+active_flag = pathlib.Path.home() / ".simpleremotecontroll_active"
+
+def toggle_active():
+    if active_flag.exists():
+        active_flag.unlink()
+    else:
+        active_flag.touch()
+
+def keep_active():
+    while True:
+        time.sleep(240)  # every 4 minutes
+        if active_flag.exists():
+            mouse.move(1, 0)
+            mouse.move(-1, 0)
+            if os.name == "nt":  # also reset the sleep and screen-off timers
+                ctypes.windll.kernel32.SetThreadExecutionState(0x00000003)
+
+threading.Thread(target=keep_active, daemon=True).start()
+
+base = pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent))
+picture = Image.open(base / "icon.png")
+from PIL import ImageTk
+window_icon = ImageTk.PhotoImage(picture.resize((64, 64)))
+root.iconphoto(True, window_icon)
 tray = pystray.Icon("SimpleRemoteControll", picture, "SimpleRemoteControll", pystray.Menu(
     pystray.MenuItem("Show", lambda: menu_clicks.put("show"), default=True),
     pystray.MenuItem("Start with Windows", lambda: set_startup(not starts_with_windows()),
                      checked=starts_with_windows),
+    pystray.MenuItem("Keep me active", lambda: toggle_active(),
+                     checked=lambda item: active_flag.exists()),
     pystray.MenuItem("Quit", lambda: menu_clicks.put("quit"))))
 tray.run_detached()
 root.protocol("WM_DELETE_WINDOW", root.withdraw)
